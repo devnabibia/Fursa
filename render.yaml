@@ -10,7 +10,7 @@ services:
       - key: FURSA_SECRET
         generateValue: true
       - key: FRONTEND_URL            # your Vercel website, so the browser may call this API
-        value: https://fursa-m8gv.vercel.app
+        value: https://fursa-6sie.vercel.app/
       - key: ADMIN_PHONES            # your phone number(s), comma separated; they become admins on sign-up
         sync: false
       - key: SMTP_USER               # Gmail address that sends contact alerts
