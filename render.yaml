@@ -1,0 +1,21 @@
+# Render blueprint: deploys the Go server, which serves the website and the API together.
+# Render dashboard > New > Blueprint > pick this repository.
+services:
+  - type: web
+    name: fursa
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: FURSA_SECRET
+        generateValue: true
+      - key: FRONTEND_URL            # your Vercel website, so the browser may call this API
+        value: https://fursa-m8gv.vercel.app
+      - key: ADMIN_PHONES            # your phone number(s), comma separated; they become admins on sign-up
+        sync: false
+      - key: SMTP_USER               # Gmail address that sends contact alerts
+        sync: false
+      - key: SMTP_PASS               # Gmail app password
+        sync: false
+      - key: DATABASE_URL            # optional Postgres so accounts survive restarts (Neon, Supabase, Render)
+        sync: false
