@@ -13,6 +13,15 @@ A job platform for Kenya. Employers post vacancies, job seekers apply, and the p
 
 Dev with hot reload: `go run .` in server/ and `npm run dev` in web/. Needs Go 1.22+. Data is stored in server/data.json.
 
+## Keeping your data (important on free hosting)
+Without `DATABASE_URL` the server saves to a file on its own disk. Free hosts such as Render erase that disk whenever the
+server sleeps, restarts or redeploys, so accounts, messages and CVs vanish. Use a free Postgres database instead:
+1. Create a project at neon.tech (or supabase.com) and copy the connection string (it starts with `postgresql://`).
+2. In Render, open your service > Environment > add `DATABASE_URL` with that string > Save. The service redeploys.
+3. Open `https://YOUR-SITE/#status`. It should say "Data is stored in Postgres". It also reports save errors.
+With Postgres, accounts, contact messages and uploaded CVs are all stored in the database. Data created before this step
+is lost, so register again once. Postgres is compiled into the Docker image automatically.
+
 ## Quick fix: "We could not reach the Fursa server"
 The website is on Vercel, which only serves static files, so there is no API. Deploy the Go server on Render using
 `render.yaml` (Render > New > Blueprint), copy its address (for example `https://fursa.onrender.com`), put it in

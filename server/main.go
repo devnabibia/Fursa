@@ -270,8 +270,18 @@ func sendCV(w http.ResponseWriter, r *http.Request, k *Seeker) bool {
 		fail(w, 404, "no CV uploaded")
 		return false
 	}
+	data, err := getFile(k.CVFile)
+	if err != nil {
+		fail(w, 404, "this CV file is no longer available; the job seeker should upload it again")
+		return false
+	}
+	ct := map[string]string{".pdf": "application/pdf", ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[strings.ToLower(filepath.Ext(k.CVFile))]
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+k.CVName+`"`)
-	http.ServeFile(w, r, dataPath("uploads", k.CVFile))
+	w.Write(data)
 	return false
 }
 
@@ -729,19 +739,13 @@ func main() {
 			return false
 		}
 		name := k.ID + "-" + randHex(4) + ext
-		out, err := os.Create(dataPath("uploads", name))
-		if err != nil {
-			fail(w, 500, "could not save the file")
-			return false
-		}
-		_, err = io.Copy(out, f)
-		out.Close()
-		if err != nil {
+		data, err := io.ReadAll(f)
+		if err != nil || putFile(name, data) != nil {
 			fail(w, 500, "could not save the file")
 			return false
 		}
 		if k.CVFile != "" {
-			os.Remove(dataPath("uploads", k.CVFile))
+			delFile(k.CVFile)
 		}
 		k.CVFile, k.CVName = name, safeName(hdr.Filename)
 		reply(w, 200, k)
@@ -923,9 +927,10 @@ func main() {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "unknown API route: "+r.Method+" "+r.URL.Path)
 	})
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]any{"ok": true, "app": "fursa"})
-	})
+	mux.HandleFunc("GET /api/health", route("", func(w http.ResponseWriter, r *http.Request, _ *User) bool {
+		reply(w, 200, map[string]any{"ok": lastSaveErr == "", "app": "fursa", "storage": storageName(), "saveError": lastSaveErr})
+		return false
+	}))
 	if _, err := os.Stat("../web/dist/index.html"); err == nil {
 		mux.Handle("/", http.FileServer(http.Dir("../web/dist")))
 	} else {

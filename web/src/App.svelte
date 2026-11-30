@@ -13,12 +13,14 @@
   let error = "";
   let message = "";
   let cf = { name: "", contact: "", message: "", website: "" };
-  let health = "checking";
+  let health = "checking", storage = "", saveError = "";
   async function checkHealth() {
     health = "checking";
     try {
       const r = await fetch(`${apiBase}/api/health`);
-      health = r.ok && (await r.text()).includes('"fursa"') ? "ok" : `notfound:${r.status}`;
+      const j = await r.json().catch(() => null);
+      health = j && j.app === "fursa" ? "ok" : `notfound:${r.status}`;
+      storage = j?.storage ?? ""; saveError = j?.saveError ?? "";
     } catch { health = "unreachable"; }
   }
   $: if (page === "status") checkHealth();
@@ -165,6 +167,9 @@
       <p class="muted">Website address: <b>{location.origin}</b><br />API address: <b>{apiBase || location.origin}</b>/api</p>
       {#if health === "checking"}<p class="notice">Checking the server…</p>
       {:else if health === "ok"}<p class="notice success" role="status">Connected. The Fursa API is answering.</p>
+        {#if saveError}<p class="notice error" role="alert">The server could not save data: {saveError}</p>
+        {:else if storage === "postgres"}<p class="notice success">Data is stored in Postgres and will be kept across restarts.</p>
+        {:else}<p class="notice error" role="alert">Data is saved to a temporary file on the server. Free hosts erase it when the server sleeps or restarts, so accounts and messages can disappear. Set <code>DATABASE_URL</code> to a Postgres database (see the README).</p>{/if}
       {:else}<p class="notice error" role="alert">{health === "unreachable" ? "The API address did not answer." : "That address answered, but it is not the Fursa API (HTTP " + health.split(":")[1] + ")."}</p>
         <p>Deploy the Go server (see the README, section "Deploying"), then set <code>window.FURSA_API_URL = "https://your-api-address"</code> in <code>web/public/config.js</code>, commit and redeploy the website.</p>{/if}
       <button class="btn btn-outline btn-small" onclick={checkHealth}>Check again</button>
