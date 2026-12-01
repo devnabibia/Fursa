@@ -2,6 +2,7 @@
 // Leave phone empty ("") to hide it everywhere.
 export const SITE = {
   name: "Fursa",
+  legalName: "Fursa", // replace with your registered business name or your own name; shown in the Privacy Policy and Terms
   email: "nangendodennis@gmail.com",
   phone: "",
   city: "Mombasa, Kenya",

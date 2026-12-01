@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -12,11 +13,14 @@ import (
 )
 
 var secret = func() []byte {
-	if s := os.Getenv("KAZI_SECRET"); s != "" {
-		return []byte(s)
+	for _, name := range []string{"FURSA_SECRET", "KAZI_SECRET"} { // KAZI_SECRET is the old name, still accepted
+		if s := os.Getenv(name); s != "" {
+			return []byte(s)
+		}
 	}
+	log.Println("WARNING: FURSA_SECRET is not set, so everyone is signed out whenever the server restarts. Set it to a long random text.")
 	b := make([]byte, 32)
-	rand.Read(b) // tokens reset on restart unless KAZI_SECRET is set
+	rand.Read(b)
 	return b
 }()
 
@@ -55,4 +59,36 @@ func verify(tok string) string {
 		return ""
 	}
 	return parts[0]
+}
+
+// pbkdf2 is PBKDF2-HMAC-SHA256 for a single 32-byte block.
+func pbkdf2(pw, salt []byte, iter int) []byte {
+	prf := hmac.New(sha256.New, pw)
+	prf.Write(salt)
+	prf.Write([]byte{0, 0, 0, 1})
+	u := prf.Sum(nil)
+	t := append([]byte{}, u...)
+	for i := 1; i < iter; i++ {
+		prf.Reset()
+		prf.Write(u)
+		u = prf.Sum(nil)
+		for j := range t {
+			t[j] ^= u[j]
+		}
+	}
+	return t
+}
+
+// newHash is the current password hash. Older accounts used hashPw (iterated SHA-256) and are upgraded at their next login.
+func newHash(salt, pw string) string {
+	return "pbkdf2$" + hex.EncodeToString(pbkdf2([]byte(pw), []byte(salt), 120000))
+}
+
+// checkPassword reports whether pw is right, and whether the stored hash is the old kind and should be upgraded.
+func checkPassword(u *User, pw string) (ok, legacy bool) {
+	if strings.HasPrefix(u.Hash, "pbkdf2$") {
+		return hmac.Equal([]byte(u.Hash), []byte(newHash(u.Salt, pw))), false
+	}
+	ok = hmac.Equal([]byte(hashPw(u.Salt, pw)), []byte(u.Hash))
+	return ok, ok
 }

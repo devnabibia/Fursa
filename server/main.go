@@ -50,21 +50,22 @@ type Interview struct {
 var eat = time.FixedZone("EAT", 3*3600)
 
 type Vacancy struct {
-	ID          string    `json:"id"`
-	EmployerID  string    `json:"employerId"`
-	Employer    string    `json:"employer"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Area        string    `json:"area"`
-	Skills      []string  `json:"skills"`
-	Type        string    `json:"type"` // casual | contract | permanent
-	Pay         int       `json:"pay"`
-	PayPeriod   string    `json:"payPeriod"` // day | month
-	Openings    int       `json:"openings"`
-	Hired       int       `json:"hired"`
-	Open        bool      `json:"open"`
-	Invited     []string  `json:"invited"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID          string     `json:"id"`
+	EmployerID  string     `json:"employerId"`
+	Employer    string     `json:"employer"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Area        string     `json:"area"`
+	Skills      []string   `json:"skills"`
+	Type        string     `json:"type"` // casual | contract | permanent
+	Pay         int        `json:"pay"`
+	PayPeriod   string     `json:"payPeriod"` // day | month
+	Openings    int        `json:"openings"`
+	Hired       int        `json:"hired"`
+	Open        bool       `json:"open"`
+	ClosesAt    *time.Time `json:"closesAt"`
+	Invited     []string   `json:"invited"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 type Application struct {
@@ -86,6 +87,16 @@ type User struct {
 	Hash  string `json:"hash"`
 
 	Suspended bool `json:"suspended"`
+
+	Unverified  bool      `json:"unverified"` // phone number not yet confirmed by SMS code
+	VerifyHash  string    `json:"verifyHash"`
+	VerifyExp   time.Time `json:"verifyExp"`
+	VerifyTries int       `json:"verifyTries"`
+	ResetHash   string    `json:"resetHash"`
+	ResetExp    time.Time `json:"resetExp"`
+	ResetTries  int       `json:"resetTries"`
+	ConsentAt   time.Time `json:"consentAt"`
+	ConsentVer  string    `json:"consentVer"`
 }
 
 type Report struct {
@@ -208,6 +219,10 @@ func route(roles string, h handler) http.HandlerFunc {
 				fail(w, 403, "your account type cannot do this")
 				return
 			}
+			if p := r.URL.Path; u.Unverified && r.Method != http.MethodGet && !strings.HasPrefix(p, "/api/phone/") && !strings.HasPrefix(p, "/api/account/") && p != "/api/password/change" {
+				fail(w, 403, "please verify your phone number first: enter the 6-digit code we sent you by SMS")
+				return
+			}
 		}
 		if h(w, r, u) {
 			db.save()
@@ -216,7 +231,7 @@ func route(roles string, h handler) http.HandlerFunc {
 }
 
 func session(u *User) map[string]any {
-	out := map[string]any{"user": map[string]string{"id": u.ID, "name": u.Name, "phone": u.Phone, "role": u.Role}, "token": sign(u.ID)}
+	out := map[string]any{"user": map[string]any{"id": u.ID, "name": u.Name, "phone": u.Phone, "role": u.Role, "unverified": u.Unverified}, "token": sign(u.ID)}
 	if k := db.seekerOf(u.ID); k != nil {
 		out["seeker"] = k
 	}
@@ -334,21 +349,39 @@ func main() {
 		var in struct {
 			Name, Phone, Password, Role, Area string
 			Skills                            []string
+			Consent                           bool
 		}
-		if json.NewDecoder(r.Body).Decode(&in) != nil || in.Name == "" || in.Phone == "" || len(in.Password) < 6 || (in.Role != "employer" && in.Role != "seeker") {
-			fail(w, 400, "name, phone, a 6+ character password and an account type are required")
+		if json.NewDecoder(r.Body).Decode(&in) != nil || strings.TrimSpace(in.Name) == "" || len(msisdn(in.Phone)) < 10 || (in.Role != "employer" && in.Role != "seeker") {
+			fail(w, 400, "name, a valid phone number and an account type are required")
 			return false
 		}
+		if len(in.Password) < 8 {
+			fail(w, 400, "choose a password of at least 8 characters")
+			return false
+		}
+		if !in.Consent {
+			fail(w, 400, "please accept the Privacy Policy and Terms to create an account")
+			return false
+		}
+		if blocked("register:"+clientIP(r), 10, time.Hour) {
+			fail(w, 429, "too many accounts created from this connection, try again later")
+			return false
+		}
+		hit("register:" + clientIP(r))
 		if db.userByPhone(in.Phone) != nil {
 			fail(w, 409, "that phone number already has an account")
 			return false
 		}
-		u := &User{ID: db.id(), Name: in.Name, Phone: in.Phone, Role: in.Role, Salt: randHex(8)}
-		u.Hash = hashPw(u.Salt, in.Password)
+		u := &User{ID: db.id(), Name: strings.TrimSpace(in.Name), Phone: strings.TrimSpace(in.Phone), Role: in.Role, Salt: randHex(8), ConsentAt: time.Now(), ConsentVer: policyVersion}
+		u.Hash = newHash(u.Salt, in.Password)
 		for _, a := range admins {
 			if a != "" && msisdn(a) == msisdn(in.Phone) {
 				u.Role = "admin"
 			}
+		}
+		if u.Role != "admin" && smsEnabled() {
+			u.Unverified = true
+			sendVerifyCode(u)
 		}
 		db.Users = append(db.Users, u)
 		if u.Role == "seeker" {
@@ -361,8 +394,20 @@ func main() {
 	mux.HandleFunc("POST /api/login", route("", func(w http.ResponseWriter, r *http.Request, _ *User) bool {
 		var in struct{ Phone, Password string }
 		json.NewDecoder(r.Body).Decode(&in)
-		u := db.userByPhone(in.Phone)
-		if u == nil || hashPw(u.Salt, in.Password) != u.Hash {
+		byPhone, byIP := "login:"+msisdn(in.Phone), "loginip:"+clientIP(r)
+		if blocked(byPhone, 5, 15*time.Minute) || blocked(byIP, 30, 15*time.Minute) {
+			fail(w, 429, "too many failed attempts, please try again in 15 minutes")
+			return false
+		}
+		u, ok, upgrade := db.userByPhone(in.Phone), false, false
+		if u != nil {
+			ok, upgrade = checkPassword(u, in.Password)
+		} else {
+			newHash("timing", in.Password) // same work whether or not the account exists
+		}
+		if !ok {
+			hit(byPhone)
+			hit(byIP)
 			fail(w, 401, "phone or password is wrong")
 			return false
 		}
@@ -370,8 +415,12 @@ func main() {
 			fail(w, 403, "this account is suspended")
 			return false
 		}
+		if upgrade { // move old SHA-256 hashes to PBKDF2 now that we know the password
+			u.Salt = randHex(8)
+			u.Hash = newHash(u.Salt, in.Password)
+		}
 		reply(w, 200, session(u))
-		return false
+		return upgrade
 	}))
 
 	mux.HandleFunc("GET /api/me", route("employer,seeker,admin", func(w http.ResponseWriter, r *http.Request, u *User) bool {
@@ -409,6 +458,7 @@ func main() {
 		Score      int  `json:"score"`
 		Applied    bool `json:"applied"`
 		Applicants int  `json:"applicants"`
+		Expired    bool `json:"expired"`
 	}
 
 	// Seekers get open vacancies ranked by fit; employers get their own vacancies.
@@ -417,7 +467,7 @@ func main() {
 		me := db.seekerOf(u.ID)
 		out := []vacancyView{}
 		for _, v := range db.Vacancies {
-			if (u.Role == "employer" && v.EmployerID != u.ID) || (u.Role == "seeker" && !v.Open) {
+			if (u.Role == "employer" && v.EmployerID != u.ID) || (u.Role == "seeker" && !isOpen(v)) {
 				continue
 			}
 			hay := strings.ToLower(v.Title + " " + v.Description + " " + strings.Join(v.Skills, " "))
@@ -425,6 +475,7 @@ func main() {
 				continue
 			}
 			vw := vacancyView{Vacancy: *v}
+			vw.Open, vw.Expired = isOpen(v), v.Open && !isOpen(v)
 			for _, a := range db.Applications {
 				if a.VacancyID == v.ID {
 					vw.Applicants++
@@ -447,9 +498,24 @@ func main() {
 
 	mux.HandleFunc("POST /api/vacancies", route("employer", func(w http.ResponseWriter, r *http.Request, u *User) bool {
 		var v Vacancy
-		if json.NewDecoder(r.Body).Decode(&v) != nil || strings.TrimSpace(v.Title) == "" || v.Openings < 1 || v.Pay < 0 {
+		body, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		var extra struct{ ClosesOn string }
+		if json.Unmarshal(body, &v) != nil || json.Unmarshal(body, &extra) != nil || strings.TrimSpace(v.Title) == "" || v.Openings < 1 || v.Pay < 0 {
 			return bad(w)
 		}
+		closes := time.Now().AddDate(0, 0, 30) // default: open for 30 days
+		if extra.ClosesOn != "" {
+			d, err := time.ParseInLocation("2006-01-02", extra.ClosesOn, eat)
+			if err != nil {
+				return bad(w)
+			}
+			closes = d.Add(24*time.Hour - time.Second) // the whole closing day counts
+		}
+		if closes.Before(time.Now()) || closes.After(time.Now().AddDate(1, 0, 1)) {
+			fail(w, 400, "choose a closing date between today and one year from now")
+			return false
+		}
+		v.ClosesAt = &closes
 		if v.Type != "casual" && v.Type != "contract" && v.Type != "permanent" {
 			v.Type = "contract"
 		}
@@ -477,7 +543,7 @@ func main() {
 		v, k := db.vacancy(r.PathValue("id")), db.seekerOf(u.ID)
 		var in struct{ Note string }
 		json.NewDecoder(r.Body).Decode(&in)
-		if v == nil || k == nil || !v.Open {
+		if v == nil || k == nil || !isOpen(v) {
 			fail(w, 409, "this vacancy is closed")
 			return false
 		}
@@ -615,7 +681,7 @@ func main() {
 		var in struct{ SeekerID string }
 		json.NewDecoder(r.Body).Decode(&in)
 		k := db.seeker(in.SeekerID)
-		if v == nil || v.EmployerID != u.ID || k == nil || !v.Open {
+		if v == nil || v.EmployerID != u.ID || k == nil || !isOpen(v) {
 			return bad(w)
 		}
 		for _, id := range v.Invited {
@@ -633,7 +699,7 @@ func main() {
 	mux.HandleFunc("GET /api/stats", route("employer,seeker,admin", func(w http.ResponseWriter, r *http.Request, u *User) bool {
 		s := map[string]int{"seekers": len(db.Seekers), "applications": len(db.Applications)}
 		for _, v := range db.Vacancies {
-			if v.Open {
+			if isOpen(v) {
 				s["openVacancies"]++
 			}
 			s["hires"] += v.Hired
@@ -855,7 +921,7 @@ func main() {
 	mux.HandleFunc("GET /api/admin/overview", route("admin", func(w http.ResponseWriter, r *http.Request, u *User) bool {
 		users, reports := []map[string]any{}, []map[string]any{}
 		for _, x := range db.Users {
-			users = append(users, map[string]any{"id": x.ID, "name": x.Name, "phone": x.Phone, "role": x.Role, "suspended": x.Suspended})
+			users = append(users, map[string]any{"id": x.ID, "name": x.Name, "phone": x.Phone, "role": x.Role, "suspended": x.Suspended, "unverified": x.Unverified})
 		}
 		for _, rp := range db.Reports {
 			if v := db.vacancy(rp.VacancyID); v != nil && !rp.Resolved {
@@ -923,12 +989,14 @@ func main() {
 		return true
 	}))
 
+	registerAccount(mux)
+
 	// Unknown API paths answer in JSON, so the website can tell "wrong API address" from a real failure.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "unknown API route: "+r.Method+" "+r.URL.Path)
 	})
 	mux.HandleFunc("GET /api/health", route("", func(w http.ResponseWriter, r *http.Request, _ *User) bool {
-		reply(w, 200, map[string]any{"ok": lastSaveErr == "", "app": "fursa", "storage": storageName(), "saveError": lastSaveErr})
+		reply(w, 200, map[string]any{"ok": lastSaveErr == "", "app": "fursa", "storage": storageName(), "saveError": lastSaveErr, "sms": smsEnabled()})
 		return false
 	}))
 	if _, err := os.Stat("../web/dist/index.html"); err == nil {

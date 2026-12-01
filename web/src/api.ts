@@ -9,17 +9,17 @@ export interface Interview { at: string; mode: string; location: string; notes: 
 export interface Vacancy {
   id: string; employer: string; title: string; description: string; area: string; skills: string[];
   type: string; pay: number; payPeriod: string; openings: number; hired: number; open: boolean;
-  score: number; applied: boolean; applicants: number;
+  score: number; applied: boolean; applicants: number; expired?: boolean; closesAt?: string;
 }
 export interface Applicant { id: string; status: string; note: string; score: number; unlocked: boolean; interview: Interview | null; seeker: Seeker }
 export interface Suggestion { id: string; name: string; area: string; skills: string[]; about: string; score: number; invited: boolean }
 export interface MyApplication { id: string; status: string; vacancy: Vacancy; interview: Interview | null }
-export interface Session { token: string; user: { id: string; name: string; phone: string; role: Role }; seeker?: Seeker }
+export interface Session { token: string; user: { id: string; name: string; phone: string; role: Role; unverified?: boolean }; seeker?: Seeker }
 export type Stats = Record<string, number | undefined>;
 
 export interface AdminVacancy { id: string; title: string; employer: string; area: string; open: boolean }
 export interface AdminOverview {
-  users: { id: string; name: string; phone: string; role: string; suspended: boolean }[];
+  users: { id: string; name: string; phone: string; role: string; suspended: boolean; unverified?: boolean }[];
   vacancies: AdminVacancy[];
   reports: { id: string; reason: string; vacancy: AdminVacancy }[];
   messages: { id: string; name: string; contact: string; message: string; createdAt: string }[];
@@ -103,5 +103,13 @@ export const api = {
   adminDeleteMessage: (id: string) => call<unknown>(`/admin/messages/${id}/delete`, {}),
   interview: (appId: string, b: { at: string; mode: string; location: string; notes: string }) => call<unknown>(`/applications/${appId}/interview`, b),
   respond: (appId: string, accept: boolean) => call<unknown>(`/applications/${appId}/interview/respond`, { accept }),
+  verifyPhone: (code: string) => call<Session>("/phone/verify", { code }),
+  resendCode: () => call<{ ok: boolean }>("/phone/resend", {}),
+  forgot: (phone: string) => call<{ ok: boolean; message: string }>("/password/forgot", { phone }),
+  resetPassword: (phone: string, code: string, password: string) => call<{ ok: boolean }>("/password/reset", { phone, code, password }),
+  changePassword: (current: string, password: string) => call<{ ok: boolean }>("/password/change", { current, password }),
+  deleteAccount: (password: string) => call<{ ok: boolean }>("/account/delete", { password }),
+  extend: (id: string, days: number) => call<{ ok: boolean }>(`/vacancies/${id}/extend`, { days }),
+  adminTempPassword: (id: string) => call<{ password: string }>(`/admin/users/${id}/temp-password`, {}),
   adminSuspend: (id: string, suspended: boolean) => call<unknown>(`/admin/users/${id}/suspend`, { suspended }),
 };

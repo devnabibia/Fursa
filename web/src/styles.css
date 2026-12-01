@@ -23,3 +23,13 @@ a.info-card:hover{transform:translateY(-2px);box-shadow:0 12px 26px -18px #193a2
 .contact-success p{color:var(--muted);margin:0 0 22px}
 @media(max-width:800px){.contact-layout{grid-template-columns:1fr;gap:35px}}
 @media(max-width:560px){.contact-form{padding:20px}.contact-success{padding:36px 20px}}
+
+/* legal, account and verification */
+.legal-body{max-width:760px;padding-top:44px;padding-bottom:80px;line-height:1.75;font-size:15px}
+.legal-body h2{font:500 26px var(--serif);margin:34px 0 8px}.legal-body ul{padding-left:20px}.legal-body li{margin:6px 0}
+.consent{display:flex!important;flex-direction:row!important;gap:10px;align-items:flex-start;font-size:13px;font-weight:400;line-height:1.5}.consent input{width:auto;margin-top:3px}
+.link-btn{display:block;margin:12px auto 0;background:none;border:0;padding:0;color:var(--green);text-decoration:underline;cursor:pointer;font:500 13px inherit}.link-btn:hover{color:var(--gold)}
+.verify-box{border-left:4px solid var(--gold);margin-bottom:22px}.verify-form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}.verify-form label{flex:1;min-width:160px;margin:0}
+.account-panel{margin-top:40px}.account-panel summary{cursor:pointer;font:600 15px inherit;color:var(--green)}
+.account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:30px;margin-top:22px}.account-grid h3{margin:0 0 8px;font-size:18px}
+.btn-danger{background:#a23a2b;border:1px solid #a23a2b;color:#fff}.btn-danger:hover:not(:disabled){background:#7c2a1e}.btn-danger:disabled{opacity:.45;cursor:not-allowed}

@@ -10,12 +10,16 @@ services:
       - key: FURSA_SECRET
         generateValue: true
       - key: FRONTEND_URL            # your Vercel website, so the browser may call this API
-        value: https://fursa-6sie.vercel.app/
+        value: https://fursa-6sie.vercel.app
       - key: ADMIN_PHONES            # your phone number(s), comma separated; they become admins on sign-up
         sync: false
       - key: SMTP_USER               # Gmail address that sends contact alerts
         sync: false
       - key: SMTP_PASS               # Gmail app password
         sync: false
-      - key: DATABASE_URL            # optional Postgres so accounts survive restarts (Neon, Supabase, Render)
+      - key: DATABASE_URL            # REQUIRED to keep data on the free plan: a Postgres URL from Neon or Supabase
+        sync: false
+      - key: AT_USER                 # Africa's Talking username: turns on phone verification and password reset by SMS
+        sync: false
+      - key: AT_KEY                  # Africa's Talking API key
         sync: false

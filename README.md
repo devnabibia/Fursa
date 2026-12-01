@@ -13,6 +13,24 @@ A job platform for Kenya. Employers post vacancies, job seekers apply, and the p
 
 Dev with hot reload: `go run .` in server/ and `npm run dev` in web/. Needs Go 1.22+. Data is stored in server/data.json.
 
+## Security, privacy and accounts
+- **Passwords** use PBKDF2. Older accounts are upgraded automatically the next time their owner signs in.
+- **Lockout:** 5 wrong passwords for one phone number in 15 minutes blocks logins for that number for 15 minutes (and 30 per connection).
+- **Consent:** sign-up requires accepting the Privacy Policy and Terms (`#privacy`, `#terms`). Consent time and policy version are stored.
+  The text is a template written for what the app actually does. Set `legalName` in `web/src/site.ts`, have a Kenyan lawyer review it,
+  and check whether you must register with the Office of the Data Protection Commissioner. This is not legal advice.
+- **Your data:** every user can download their data and delete their account from the dashboard (profile, CV, applications, vacancies).
+- **Phone verification and password reset by SMS** switch on automatically when `AT_USER` and `AT_KEY` (Africa's Talking) are set.
+  New accounts must then verify with a 6-digit code before they can apply, post or contact anyone. Without SMS, both are off and
+  admins can give a user a temporary password (Administration > Accounts > Temp password). `SMS_DEV_LOG=1` prints codes to the
+  server log for local testing only; never use it in production.
+- **Vacancies** have a closing date (default 30 days, up to a year). Expired vacancies disappear for job seekers; employers can extend
+  or reopen them for 14 days from their dashboard.
+- **Backups:** Administration > Accounts > Download backup saves all data as a JSON file (it includes password hashes, so keep it private).
+  With Postgres you can also run `pg_dump "$DATABASE_URL" > backup.sql`. CV files are inside Postgres when `DATABASE_URL` is set.
+- **GitHub Actions:** `Checks` runs formatting, `go vet` and the website build on every push. `Keep server awake` pings your API every
+  10 minutes so a free Render server stays awake (GitHub may delay or pause scheduled runs).
+
 ## Keeping your data (important on free hosting)
 Without `DATABASE_URL` the server saves to a file on its own disk. Free hosts such as Render erase that disk whenever the
 server sleeps, restarts or redeploys, so accounts, messages and CVs vanish. Use a free Postgres database instead:
@@ -84,7 +102,8 @@ Replying to an alert goes straight to the sender when they gave an email address
 - SMTP_USER, SMTP_PASS, SMTP_HOST (default smtp.gmail.com), ALERT_EMAIL, ALERT_PHONE: contact message alerts.
 - DATABASE_URL: Postgres connection string.
 - ADMIN_PHONES: phones that become admins on sign-up.
-- FURSA_SECRET: signing key for login tokens (otherwise everyone is signed out on restart).
+- FURSA_SECRET: signing key for login tokens. Required: without it everyone is signed out whenever the server restarts. (KAZI_SECRET, the old name, still works.)
+- AT_USER, AT_KEY: Africa's Talking SMS (alerts, verification codes, password reset).
 - AT_USER, AT_KEY: Africa's Talking SMS. Without them messages are printed to the server log.
 - PORT: default 8080.
 - DATA_DIR: folder for data.json and CV uploads (use your persistent disk, for example /data).
